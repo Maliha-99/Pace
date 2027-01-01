@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang=en><head><meta charset=utf-8><title>Pace</title>
+<meta name="claude:search" content="Pace is a revision tracker for exam preparation. Set targets for practice questions and Anki flashcards, log blocks, time study sessions and see a countdown to the exam. A daily report can be sent or copied to a study partner.">
+<meta name=viewport content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap" rel=stylesheet>
+<style>
+:root{--bg:#E9EDF5;--panel:#fff;--ink:#131F3D;--soft:#5B6581;--line:#D5DBE8;--q:#2F55D4;--a:#0B7F72;--late:#A8480A}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 18px}
+header h1{font-size:clamp(34px,7vw,52px);line-height:1.05;margin:0;letter-spacing:-.02em}
+#run{display:flex;gap:2px;height:34px;margin:18px 0 6px}#run i{flex:1;border-radius:2px;background:var(--line)}
+#run i.done{background:var(--ink)}#run i.miss{background:var(--late)}#run i.now{background:var(--q);transform:scaleY(1.25)}
+.ends{display:flex;justify-content:space-between;color:var(--soft);font-size:13px}
+.two{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border-radius:18px;margin-top:24px}
+.two section{padding:22px;min-width:0}.two section+section{border-left:1px solid var(--line)}
+h2{font-size:16px;margin:0}.big{font-size:60px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+#q{color:var(--q)}#a{color:var(--a)}.of{color:var(--soft)}
+progress{appearance:none;width:100%;height:8px;border:0;border-radius:4px;overflow:hidden;background:var(--bg);margin:10px 0}
+progress::-webkit-progress-bar{background:var(--bg)}progress::-webkit-progress-value{background:currentColor}progress::-moz-progress-bar{background:currentColor}
+#qp{color:var(--q)}#ap{color:var(--a)}.note{color:var(--soft);font-size:13px;margin:4px 0}.late{color:var(--late);font-weight:700}
+input{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 9px;max-width:100%}
+button{font:inherit;font-weight:700;padding:8px 16px;border-radius:8px;border:0;cursor:pointer;background:var(--ink);color:#fff}
+:focus-visible{outline:3px solid var(--q);outline-offset:2px}
+.log{display:flex;gap:6px;margin-top:14px}.log input{width:100%;min-width:0}.log button{white-space:nowrap}
+.timer{display:flex;justify-content:space-between;align-items:center;background:var(--ink);color:#fff;border-radius:18px;padding:16px 22px;margin-top:12px}
+#tm{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}.timer button{background:#fff;color:var(--ink);min-width:110px}
+details{margin-top:18px}summary{cursor:pointer;color:var(--soft)}label{display:flex;justify-content:space-between;align-items:center;margin:8px 0;gap:12px}
+@media(max-width:560px){.two{grid-template-columns:1fr}.two section+section{border-left:0;border-top:1px solid var(--line)}}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}#msg{min-height:1.5em;color:var(--soft)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style></head><body>
+<main>
+<header><h1 id=count>Pace</h1><div id=run aria-hidden=true></div><div class=ends><span>Each bar is a day</span><span id=exam></span></div></header>
+<div class=two>
+<section><h2>PassMed today</h2><div class=big id=q></div><div class=of id=qo></div><progress id=qp></progress><div class=note id=qf></div>
+<div class=log><input id=bq type=number min=1 placeholder=Done aria-label="Questions done"><input id=bc type=number min=0 placeholder=Right aria-label="Questions correct"><button onclick=block()>Log block</button></div></section>
+<section><h2>Anki today</h2><div class=big id=a></div><div class=of id=ao></div><progress id=ap></progress><div class=note id=ar></div><div class=note id=af></div>
+<div class=log><input id=an type=number min=0 placeholder="New" aria-label="New cards done"><input id=av type=number min=0 placeholder=Reviews aria-label="Reviews done"><button onclick=logAnki()>Log Anki</button></div>
+<div class=row><button onclick=connect()>Connect Anki on this laptop</button></div></section>
+</div>
+<div class=timer><div><div>Timed study today</div><div id=tm></div></div><button id=tb onclick="post('/timer',{})"></button></div>
+<div class=row><button onclick=copyReport()>Copy today's report</button></div><p id=msg aria-live=polite></p>
+<details id=set><summary>Settings</summary><form onsubmit="saveSettings(event)">
+<label>Your name <input name=name></label>
+<label>First exam <input name=exam type=date></label>
+<label>New Anki cards left <input name=new_left type=number min=0></label>
+<label>PassMed questions left <input name=passmed_left type=number min=0></label>
+<label>Finish PassMed by <input name=passmed_by type=date></label>
+<label>Finish new Anki cards by <input name=cards_by type=date></label>
+<label>Study days per week <input name=days_per_week type=number min=1 max=7></label>
+<label>ntfy topic for partner <input name=topic></label>
+<label>Send report at <input name=report_time type=time></label>
+<button>Save settings</button></form><p><button onclick=test()>Send test message</button></p></details>
+</main>
+<script>
+const KEY='pace-v1', $=i=>document.getElementById(i);
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>iso(new Date(Date.now()-4*3600e3));
+const between=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5);
+const plus=(k,n)=>new Date(Date.parse(k)+n*864e5).toISOString().slice(0,10);
+const blank=()=>({q:0,correct:0,secs:0,anki:null});
+let D={settings:{name:'',exam:'2027-02-21',passmed_left:0,passmed_by:'2027-02-20',new_left:0,cards_by:'2027-01-31',days_per_week:6,topic:'',report_time:'21:00'},days:{},timer:null,sent:[],connected:false};
+try{const x=JSON.parse(localStorage.getItem(KEY));if(x)D={...D,...x,settings:{...D.settings,...x.settings}}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){say('This browser is not saving data.')}}
+const say=t=>$('msg').textContent=t;
+const day=(k=today())=>D.days[k]||(D.days[k]=blank());
+const hm=s=>Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m';
+const secs=k=>(D.days[k]?D.days[k].secs:0)+(D.timer&&k==today()?Math.floor((Date.now()-D.timer)/1000):0);
+const nice=d=>new Date(d+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:d.slice(0,4)>'2027'?'numeric':undefined});
+const perDay=by=>Math.max(1,Math.floor((between(today(),by)+1)*D.settings.days_per_week/7));
+const finish=(left,rate)=>left<=0?'done':rate>0?plus(today(),Math.ceil(left/rate)):null;
+function fin(el,f,by){const late=f&&f!='done'&&f>by;el.className='note'+(late?' late':'');
+ el.textContent=f=='done'?'All done':!f?'Aim: finish by '+nice(by):'On course to finish '+nice(f)+(late?', after your '+nice(by)+' goal':'')}
+function bar(el,v,m){el.max=m||1;el.value=m?v:1}
+function weekRate(get){const keys=Object.keys(D.days).sort();if(!keys.length)return 0;
+ const span=Math.min(7,between(keys[0],today())+1);let n=0;for(let i=0;i<7;i++){const x=D.days[plus(today(),-i)];if(x)n+=get(x)}return n/span}
+function render(){const s=D.settings,k=today(),t=D.days[k]||blank(),a=t.anki||{new_today:0,reviews:0};
+ const n=Math.max(0,between(k,s.exam));$('count').textContent=n+(n==1?' day':' days')+' to finals';$('exam').textContent='First paper '+nice(s.exam);
+ const r=$('run');r.textContent='';const add=c=>{const i=document.createElement('i');i.className=c;r.appendChild(i)};
+ const first=Object.keys(D.days).sort()[0]||k;
+ for(let i=Math.min(14,between(first,k));i>0;i--){const x=D.days[plus(k,-i)];add(x&&(x.q||x.secs||x.anki&&(x.anki.reviews||x.anki.new_today))?'done':'miss')}
+ add('now');for(let i=0;i<Math.min(n,200);i++)add('');
+ const qt=Math.ceil((s.passmed_left+t.q)/perDay(s.passmed_by));
+ $('q').textContent=t.q;$('qo').textContent='of '+qt+' questions';bar($('qp'),t.q,qt);fin($('qf'),finish(s.passmed_left,weekRate(x=>x.q)),s.passmed_by);
+ const ct=Math.ceil((s.new_left+a.new_today)/perDay(s.cards_by));
+ $('a').textContent=a.new_today;$('ao').textContent='of '+ct+' new cards';bar($('ap'),a.new_today,ct);
+ $('ar').textContent=a.reviews+' reviews done'+(a.due!=null?', '+a.due+' due':'');
+ fin($('af'),finish(s.new_left,weekRate(x=>x.anki?x.anki.new_today:0)),s.cards_by);
+ $('tb').textContent=D.timer?'Stop timer':'Start timer';$('tm').textContent=hm(secs(k))}
+function num(id){const v=Number($(id).value||0);return Number.isInteger(v)&&v>=0?v:null}
+function block(){const q=num('bq'),c=num('bc');if(!q||c===null||c>q)return say('Enter questions done, and no more right answers than that.');
+ const t=day();t.q+=q;t.correct+=c;D.settings.passmed_left=Math.max(0,D.settings.passmed_left-q);$('bq').value=$('bc').value='';
+ save();fill();render();say('Logged '+q+' questions.')}
+function logAnki(){const n=num('an'),v=num('av');if(n===null||v===null||n+v==0)return say('Enter new cards or reviews done.');
+ const t=day(),a=t.anki||(t.anki={new_today:0,reviews:0});a.new_today+=n;a.reviews+=v;D.settings.new_left=Math.max(0,D.settings.new_left-n);
+ $('an').value=$('av').value='';save();fill();render();say('Anki logged.')}
+function toggle(){if(D.timer){day().secs+=Math.floor((Date.now()-D.timer)/1000);D.timer=null}else{D.timer=Date.now();day()}save();render()}
+async function anki(action,params){const r=await fetch('http://127.0.0.1:8765',{method:'POST',body:JSON.stringify({action,version:6,params:params||{}})});
+ const j=await r.json();if(j.error)throw new Error(j.error);return j.result}
+async function readAnki(){const count=async q=>(await anki('findCards',{query:q})).length;
+ const a={reviews:await anki('getNumCardsReviewedToday'),new_today:await count('introduced:1'),due:await count('is:due -is:suspended')};
+ const left=await count('is:new -is:suspended');day().anki=a;D.settings.new_left=left;save();fill();render()}
+async function connect(){say('Asking Anki. Check Anki for a permission box.');
+ try{const p=await anki('requestPermission');if(p.permission!='granted')return say('Anki refused permission.');
+  await readAnki();D.connected=true;save();say('Anki connected.')}
+ catch(e){say('Could not reach Anki here. Open Anki with AnkiConnect, or log your cards by hand.')}}
+function report(k){const t=D.days[k]||blank(),a=t.anki;
+ return (D.settings.name||'Pace')+', '+k+'\n'+(a?'Anki: '+a.reviews+' reviews, '+a.new_today+' new':'Anki: not recorded')+
+ '\nPassMed: '+t.q+' questions'+(t.q?' ('+Math.round(100*t.correct/t.q)+'%)':'')+'\nTimed study: '+hm(secs(k))}
+async function copyReport(){try{await navigator.clipboard.writeText(report(today()));say('Report copied. Paste it to your partner.')}catch(e){say(report(today()))}}
+async function send(text){const r=await fetch('https://ntfy.sh/'+D.settings.topic,{method:'POST',body:text});if(!r.ok)throw new Error('send failed')}
+async function test(){if(!D.settings.topic)return say('Save a topic first.');
+ try{await send('Test: Pace reports will arrive here.');say('Test message sent.')}catch(e){say('Automatic sending is blocked or offline here. Use Copy instead.')}}
+function saveSettings(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+ if(f.topic&&!/^[\w-]+$/.test(f.topic))return say('Topic: letters, numbers, - and _ only.');
+ for(const k in f){if(!f[k]&&k!='name'&&k!='topic')continue;D.settings[k]=typeof D.settings[k]=='number'?Math.max(0,parseInt(f[k])||0):f[k]}
+ D.settings.days_per_week=Math.min(7,Math.max(1,D.settings.days_per_week));save();render();say('Settings saved.')}
+function fill(){for(const i of document.querySelectorAll('form input'))i.value=D.settings[i.name]}
+let busy=false;
+async function tick(){if(busy)return;busy=true;
+ try{if(D.connected)try{await readAnki()}catch(e){}
+  const k=today(),s=D.settings,now=new Date();
+  const hhmm=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  if(s.topic){const due=Object.keys(D.days).sort().filter(x=>x<k&&!D.sent.includes(x)).slice(-3);
+   if(k==iso(now)&&hhmm>=s.report_time&&!D.sent.includes(k)){day(k);due.push(k)}
+   for(const x of due){try{await send(report(x));D.sent.push(x);save()}catch(e){break}}}
+  render()}finally{busy=false}}
+document.querySelector('#tb').setAttribute('onclick','toggle()');
+fill();render();if(!D.settings.passmed_left&&!Object.keys(D.days).length)$('set').open=true;
+tick();setInterval(tick,60000);setInterval(()=>{if(D.timer)$('tm').textContent=hm(secs(today()))},1000);
+</script></body></html>
